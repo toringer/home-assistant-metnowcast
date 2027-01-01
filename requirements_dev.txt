@@ -1,2 +1,1 @@
-homeassistant==2025.10.4
-aiohttp==3.12.15
+homeassistant==2026.12.3

@@ -1,10 +1,9 @@
 from datetime import timedelta
 import logging
-import async_timeout
 
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .met_api import MetApi
+from .const import NotFound
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -30,13 +29,10 @@ class MetCoordinator(DataUpdateCoordinator):
 
     async def _async_update_data(self):
         """Fetch data from API endpoint."""
-
+        _LOGGER.debug("Fetching data from %s, %s", self.lat, self.long)
         try:
-            # Note: asyncio.TimeoutError and aiohttp.ClientError are already
-            # handled by the data update coordinator.
-            async with async_timeout.timeout(10):
-                _LOGGER.debug(f"Fetching data from {self.lat}, {self.long}")
-                return await self._metApi.get_now_cast(self.lat, self.long)
-        except Exception as err:
-            raise UpdateFailed(f"Error communicating with Met.no: {err}")
-
+            # TimeoutError and aiohttp.ClientError are already handled by
+            # the data update coordinator.
+            return await self._metApi.get_now_cast(self.lat, self.long)
+        except NotFound as err:
+            raise UpdateFailed("Met.no returned an error response") from err
