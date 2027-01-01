@@ -5,7 +5,10 @@
     "@toringer"
   ],
   "config_flow": true,
-  "dependencies": [],
+  "dependencies": [
+    "frontend",
+    "http"
+  ],
   "documentation": "https://github.com/toringer/home-assistant-metnowcast",
   "homekit": {},
   "iot_class": "cloud_polling",

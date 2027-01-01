@@ -26,41 +26,22 @@ Configuration of the integration is done through Configuration > Integrations wh
 
 ## Display precipitation
 
-To display the precipitation data, use your choice of charting component.
+The integration includes a dashboard card that graphs precipitation for the next 90 minutes.
 
-### Example configuration using [apexcharts-card]([https://github.com/ricreis394/chartjs-card](https://github.com/RomRider/apexcharts-card))
+![Precipitation card](precipitation_card.png)
 
-Replace `<entity_id>` with your entity id.
+- Edit your dashboard, select **Add card** and search for **Met.no Nowcast precipitation**.
+- If the card is not listed, reload the browser page. The card becomes available once you have added a location.
 
-```
-type: custom:apexcharts-card
-apex_config:
-  chart:
-    height: 170px
-header:
-  show: true
-  floating: true
-  title: Precipitation next 90 minuntes
-  show_states: false
-  colorize_states: true
-series:
-  - entity: <entity_id>
-    type: area
-    stroke_width: 0
-    data_generator: |
-      const f = JSON.parse(entity.attributes.forecast_json)
-      return f.map(s=>[s.datetime,s.precipitation])
-span:
-  start: minute
-graph_span: 100min
-yaxis:
-  - show: false
-    min: 0
-layout: minimal
+Or configure it in YAML. Replace `<entity_id>` with your entity id. `title` is optional.
 
 ```
+type: custom:metnowcast-card
+entity: <entity_id>
+title: Precipitation
+```
 
-![Precipitation chart](precipitation_chart.png)
+Hover over or tap the graph to see the exact time and rate.
 
 ### Debug
 Name your device `debug` to get random precipitation data in the range from 0 to 10.
