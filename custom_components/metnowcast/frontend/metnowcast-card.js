@@ -116,6 +116,10 @@ const TEMPLATE = `
   :host([dark]) { --rain: #338ced; }
   ha-card { box-sizing: border-box; height: 100%; padding: 16px; }
   .title { color: var(--secondary-text-color); font-size: 14px; line-height: 20px; }
+  .demo {
+    margin-inline-start: 4px; padding: 1px 6px; border-radius: 4px;
+    border: 1px solid currentColor; font-size: 12px;
+  }
   .headline {
     display: block; width: 100%; padding: 0; margin: 0 0 8px; border: 0;
     background: none; color: var(--primary-text-color); font: inherit;
@@ -152,7 +156,7 @@ const TEMPLATE = `
   [hidden] { display: none !important; }
 </style>
 <ha-card>
-  <div class="title"></div>
+  <div class="title"><span class="name"></span> <span class="demo" hidden>Demo</span></div>
   <button class="headline" type="button"></button>
   <div class="plot">
     <div class="chart"></div>
@@ -166,7 +170,8 @@ class MetnowcastCard extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" }).innerHTML = TEMPLATE;
-    this._title = this.shadowRoot.querySelector(".title");
+    this._title = this.shadowRoot.querySelector(".name");
+    this._demo = this.shadowRoot.querySelector(".demo");
     this._headline = this.shadowRoot.querySelector(".headline");
     this._plot = this.shadowRoot.querySelector(".plot");
     this._chart = this.shadowRoot.querySelector(".chart");
@@ -260,6 +265,7 @@ class MetnowcastCard extends HTMLElement {
     const state = this._hass.states[entity];
     this._title.textContent =
       title || state?.attributes.friendly_name || "Precipitation";
+    this._demo.hidden = (state?.attributes.demo_data ?? "off") === "off";
 
     if (!entity) return this._showMessage("No entity selected");
     if (!state) return this._showMessage("Entity not found", entity);

@@ -17,5 +17,29 @@
         }
       }
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "demo_data": "Demo data"
+        },
+        "data_description": {
+          "demo_data": "Replaces the forecast with made-up data, for building dashboards and testing automations. Automations that use this location will react to it."
+        }
+      }
+    }
+  },
+  "selector": {
+    "demo_data": {
+      "options": {
+        "off": "Off",
+        "rain_soon": "Rain on the way (in 20 min)",
+        "rain_stopping": "Rain stopping (in 30 min)",
+        "snow_soon": "Snow on the way (in 20 min)",
+        "dry": "Dry",
+        "radar_unavailable": "Radar unavailable"
+      }
+    }
   }
 }

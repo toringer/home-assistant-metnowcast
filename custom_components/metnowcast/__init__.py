@@ -10,7 +10,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.const import CONF_LATITUDE, CONF_LONGITUDE, CONF_NAME
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
-from .const import DOMAIN, VERSION
+from .const import CONF_DEMO_DATA, DEMO_RAIN_SOON, DOMAIN, VERSION
 from .coordinator import MetCoordinator
 import asyncio
 from .met_api import MetApi
@@ -49,7 +49,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     hass.data[DOMAIN][entry.entry_id] = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    entry.async_on_unload(entry.add_update_listener(async_reload_entry))
     return True
+
+
+async def async_reload_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Reload when the options change."""
+    await hass.config_entries.async_reload(entry.entry_id)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -82,6 +88,14 @@ async def async_migrate_entry(hass, config_entry: ConfigEntry):
         new_data[CONF_LONGITUDE] = round(new_data[CONF_LONGITUDE],4)
 
         hass.config_entries.async_update_entry(config_entry, data=new_data, minor_version=0, version=2)
+
+    if config_entry.version == 2 and config_entry.minor_version < 2:
+        # Demo data used to be enabled by naming the location "debug".
+        options = {**config_entry.options}
+        if config_entry.data[CONF_NAME] == "debug":
+            options.setdefault(CONF_DEMO_DATA, DEMO_RAIN_SOON)
+
+        hass.config_entries.async_update_entry(config_entry, options=options, minor_version=2)
 
     _LOGGER.debug("Migration to configuration version %s.%s successful", config_entry.version, config_entry.minor_version)
 

@@ -43,5 +43,21 @@ title: Precipitation
 
 Hover over or tap the graph to see the exact time and rate.
 
-### Debug
-Name your device `debug` to get random precipitation data in the range from 0 to 10.
+## Demo data
+
+Demo data makes it easier to build dashboards and test automations when the weather does not cooperate. Go to **Settings > Devices & services > Met.no Nowcast**, select the gear icon (**Configure**) on the location and choose:
+
+| Option | Forecast |
+| --- | --- |
+| Off | Real data from met.no |
+| Rain on the way | Dry now, rain in 20 minutes |
+| Rain stopping | Rain now, stops in 30 minutes |
+| Snow on the way | Dry now, snow in 20 minutes |
+| Dry | No precipitation |
+| Radar unavailable | No radar data |
+
+The times are always counted from now. To trigger an automation, switch from one option to another, for example from **Dry** to **Rain on the way**.
+
+The location keeps its entity, so nothing needs to be changed when you turn demo data off. Automations using the location will react to the demo data while it is on. The card then shows **Demo**, and the `demo_data` attribute holds the chosen option (`off` for real data).
+
+Locations named `debug` used to get random data. They are switched to **Rain on the way** when you upgrade, and the name no longer has a special meaning.

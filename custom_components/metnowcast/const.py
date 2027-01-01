@@ -24,6 +24,21 @@ ATTR_RADAR_COVERAGE = "radar_coverage"
 ATTR_RADAR_ONLINE = "radar_online"
 ATTR_FORECAST_JSON = "forecast_json"
 ATTR_HAS_PRECIPITATION = "has_precipitation"
+ATTR_DEMO_DATA = "demo_data"
+CONF_DEMO_DATA = "demo_data"
+DEMO_OFF = "off"
+DEMO_RAIN_SOON = "rain_soon"
+DEMO_RAIN_STOPPING = "rain_stopping"
+DEMO_SNOW_SOON = "snow_soon"
+DEMO_DRY = "dry"
+DEMO_RADAR_UNAVAILABLE = "radar_unavailable"
+DEMO_SCENARIOS = [
+    DEMO_RAIN_SOON,
+    DEMO_RAIN_STOPPING,
+    DEMO_SNOW_SOON,
+    DEMO_DRY,
+    DEMO_RADAR_UNAVAILABLE,
+]
 ATTR_LAT = "latitude"
 ATTR_LONG = "longitude"
 CONDITIONS_MAP = {

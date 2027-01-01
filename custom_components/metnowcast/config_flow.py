@@ -4,11 +4,19 @@ import logging
 import voluptuous as vol
 from typing import Any
 from homeassistant import config_entries
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.const import CONF_LATITUDE, CONF_LONGITUDE, CONF_NAME
 from homeassistant.data_entry_flow import FlowResult
+from homeassistant.helpers.selector import (
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
+)
 from .met_api import MetApi
 from .const import (
+    CONF_DEMO_DATA,
+    DEMO_OFF,
+    DEMO_SCENARIOS,
     DOMAIN,
     NAME,
     NotFound,
@@ -41,6 +49,15 @@ class MetNowcastConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Handle a config flow for Nowcast."""
 
     VERSION = 2
+    MINOR_VERSION = 2
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(
+        config_entry: config_entries.ConfigEntry,
+    ) -> config_entries.OptionsFlow:
+        """Create the options flow."""
+        return MetNowcastOptionsFlow()
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -83,3 +100,28 @@ class MetNowcastConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             step_id="user", data_schema=STEP_USER_DATA_SCHEMA, errors=errors
         )
 
+
+class MetNowcastOptionsFlow(config_entries.OptionsFlow):
+    """Handle options for a location."""
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        """Choose demo data."""
+        if user_input is not None:
+            return self.async_create_entry(data=user_input)
+
+        current = self.config_entry.options.get(CONF_DEMO_DATA, DEMO_OFF)
+        selector = SelectSelector(
+            SelectSelectorConfig(
+                options=[DEMO_OFF, *DEMO_SCENARIOS],
+                mode=SelectSelectorMode.LIST,
+                translation_key=CONF_DEMO_DATA,
+            )
+        )
+        return self.async_show_form(
+            step_id="init",
+            data_schema=vol.Schema(
+                {vol.Required(CONF_DEMO_DATA, default=current): selector}
+            ),
+        )
