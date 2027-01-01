@@ -1,0 +1,17 @@
+{
+  "entity": {
+    "binary_sensor": {
+      "precipitation_expected": {
+        "default": "mdi:weather-rainy"
+      }
+    },
+    "sensor": {
+      "time_to_precipitation": {
+        "default": "mdi:timer-sand"
+      },
+      "time_to_dry": {
+        "default": "mdi:weather-partly-cloudy"
+      }
+    }
+  }
+}

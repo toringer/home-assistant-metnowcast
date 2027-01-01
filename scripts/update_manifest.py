@@ -22,7 +22,7 @@ def update_manifest():
     with open(
         f"{os.getcwd()}/custom_components/metnowcast/manifest.json", "w"
     ) as manifestfile:
-        manifestfile.write(json.dumps(manifest, indent=4, sort_keys=True))
+        manifestfile.write(json.dumps(manifest, indent=2))
 
 
 update_manifest()

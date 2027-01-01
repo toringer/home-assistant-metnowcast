@@ -2,101 +2,123 @@
 from __future__ import annotations
 import logging
 from pathlib import Path
-from homeassistant.components.frontend import add_extra_js_url
+from homeassistant.components.frontend import add_extra_js_url, remove_extra_js_url
 from homeassistant.components.http import StaticPathConfig
-from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant
-from homeassistant.const import CONF_LATITUDE, CONF_LONGITUDE, CONF_NAME
-from homeassistant.helpers import config_validation as cv
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import CONF_LATITUDE, CONF_LONGITUDE, CONF_NAME, Platform
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import (
+    config_validation as cv,
+    device_registry as dr,
+    entity_registry as er,
+)
 from homeassistant.helpers.typing import ConfigType
 from .const import CONF_DEMO_DATA, DEMO_RAIN_SOON, DOMAIN, VERSION
-from .coordinator import MetCoordinator
-import asyncio
-from .met_api import MetApi
+from .coordinator import MetConfigEntry, MetCoordinator
 
-PLATFORMS: list[Platform] = [Platform.WEATHER]
+PLATFORMS: list[Platform] = [
+    Platform.BINARY_SENSOR,
+    Platform.SENSOR,
+    Platform.WEATHER,
+]
 _LOGGER = logging.getLogger(__name__)
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 CARD_URL = "/metnowcast/metnowcast-card.js"
 CARD_PATH = Path(__file__).parent / "frontend" / "metnowcast-card.js"
+# The version makes browsers load the new file after an update
+CARD_SCRIPT = f"{CARD_URL}?v={VERSION}"
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Serve the dashboard card and load it in the frontend."""
+    """Serve the dashboard card."""
     await hass.http.async_register_static_paths(
         [StaticPathConfig(CARD_URL, str(CARD_PATH), cache_headers=False)]
     )
-    add_extra_js_url(hass, f"{CARD_URL}?v={VERSION}")
     return True
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_setup_entry(hass: HomeAssistant, entry: MetConfigEntry) -> bool:
     """Set up Met.no Nowcast entry."""
-    lat = entry.data[CONF_LATITUDE]
-    lon = entry.data[CONF_LONGITUDE]
-    name = entry.data[CONF_NAME]
+    # Load the card first, so dashboards can show it while met.no is unavailable.
+    add_extra_js_url(hass, CARD_SCRIPT)
 
-    # Ensure DOMAIN is initialized in hass.data
-    hass.data.setdefault(DOMAIN, {})
-    # Create and store a single MetApi instance if not already present
-    if "api" not in hass.data[DOMAIN]:
-        hass.data[DOMAIN]["api"] = MetApi(hass)
-    api = hass.data[DOMAIN]["api"]
-
-    coordinator = MetCoordinator(hass, entry, name, lat, lon, api)
+    coordinator = MetCoordinator(hass, entry)
     await coordinator.async_config_entry_first_refresh()
 
-    hass.data[DOMAIN][entry.entry_id] = coordinator
+    entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    entry.async_on_unload(entry.add_update_listener(async_reload_entry))
     return True
 
 
-async def async_reload_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Reload when the options change."""
-    await hass.config_entries.async_reload(entry.entry_id)
-
-
-async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_unload_entry(hass: HomeAssistant, entry: MetConfigEntry) -> bool:
     """Handle removal of an entry."""
-    _LOGGER.debug("async_unload_entry")
-
-    unloaded = all(
-        await asyncio.gather(
-            *[
-                hass.config_entries.async_forward_entry_unload(entry, platform)
-                for platform in PLATFORMS
-            ]
-        )
-    )
-    if unloaded:
-        hass.data[DOMAIN].pop(entry.entry_id)
-        _LOGGER.debug("pop coordinator")
+    unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if unloaded and not any(
+        other.state is ConfigEntryState.LOADED
+        for other in hass.config_entries.async_entries(DOMAIN)
+        if other.entry_id != entry.entry_id
+    ):
+        remove_extra_js_url(hass, CARD_SCRIPT)
     return unloaded
 
 
-async def async_migrate_entry(hass, config_entry: ConfigEntry):
+async def async_migrate_entry(hass: HomeAssistant, entry: MetConfigEntry) -> bool:
     """Migrate old entry."""
-    _LOGGER.debug("Migrating configuration from version %s.%s", config_entry.version, config_entry.minor_version)
+    if entry.version > 2:
+        # Downgraded from a newer, incompatible version
+        return False
 
-    if config_entry.version == 1:
+    _LOGGER.debug(
+        "Migrating configuration from version %s.%s", entry.version, entry.minor_version
+    )
 
-        new_data = {**config_entry.data}
+    if entry.version == 1:
+        data = {**entry.data}
+        data[CONF_LATITUDE] = round(data[CONF_LATITUDE], 4)
+        data[CONF_LONGITUDE] = round(data[CONF_LONGITUDE], 4)
+        hass.config_entries.async_update_entry(
+            entry, data=data, minor_version=0, version=2
+        )
 
-        new_data[CONF_LATITUDE] = round(new_data[CONF_LATITUDE],4)
-        new_data[CONF_LONGITUDE] = round(new_data[CONF_LONGITUDE],4)
-
-        hass.config_entries.async_update_entry(config_entry, data=new_data, minor_version=0, version=2)
-
-    if config_entry.version == 2 and config_entry.minor_version < 2:
+    if entry.minor_version < 2:
         # Demo data used to be enabled by naming the location "debug".
-        options = {**config_entry.options}
-        if config_entry.data[CONF_NAME] == "debug":
+        options = {**entry.options}
+        if entry.data[CONF_NAME] == "debug":
             options.setdefault(CONF_DEMO_DATA, DEMO_RAIN_SOON)
+        hass.config_entries.async_update_entry(entry, options=options, minor_version=2)
 
-        hass.config_entries.async_update_entry(config_entry, options=options, minor_version=2)
+    if entry.minor_version < 3:
+        _migrate_identifiers(hass, entry)
+        hass.config_entries.async_update_entry(entry, minor_version=3)
 
-    _LOGGER.debug("Migration to configuration version %s.%s successful", config_entry.version, config_entry.minor_version)
-
+    _LOGGER.debug(
+        "Migration to configuration version %s.%s successful",
+        entry.version,
+        entry.minor_version,
+    )
     return True
+
+
+@callback
+def _migrate_identifiers(hass: HomeAssistant, entry: MetConfigEntry) -> None:
+    """Identify the entity and device by the entry instead of by the name.
+
+    Locations with the same name used to share a device, and only the first of
+    them got an entity. That one keeps the device.
+    """
+    entities = er.async_get(hass)
+    devices = dr.async_get(hass)
+    has_entity = False
+    for entity in er.async_entries_for_config_entry(entities, entry.entry_id):
+        has_entity = True
+        entities.async_update_entity(entity.entity_id, new_unique_id=entry.entry_id)
+
+    for device in dr.async_entries_for_config_entry(devices, entry.entry_id):
+        if has_entity or len(device.config_entries) == 1:
+            devices.async_update_device(
+                device.id, new_identifiers={(DOMAIN, entry.entry_id)}
+            )
+        else:
+            devices.async_update_device(
+                device.id, remove_config_entry_id=entry.entry_id
+            )

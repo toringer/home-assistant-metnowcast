@@ -1,19 +1,36 @@
-from datetime import timedelta
+"""Coordinator for the met.no nowcast."""
+from __future__ import annotations
+from datetime import datetime, timedelta
 import logging
+from typing import Any
 
-from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import CONF_LATITUDE, CONF_LONGITUDE, CONF_NAME
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.update_coordinator import (
+    TimestampDataUpdateCoordinator,
+    UpdateFailed,
+)
 from homeassistant.util import dt as dt_util
 
-from .const import CONF_DEMO_DATA, DEMO_OFF, NotFound
+from .const import CONF_DEMO_DATA, DEMO_OFF, DOMAIN, CannotConnect, NotFound
 from .demo import get_demo_data
+from .met_api import async_get_api
 
 _LOGGER = logging.getLogger(__name__)
 
+# The card shows the same period.
+WINDOW = timedelta(minutes=90)
 
-class MetCoordinator(DataUpdateCoordinator):
+type MetConfigEntry = ConfigEntry[MetCoordinator]
+
+
+class MetCoordinator(TimestampDataUpdateCoordinator[dict[str, Any]]):
     """Met coordinator."""
 
-    def __init__(self, hass, config_entry, name, lat, long, met_api):
+    config_entry: MetConfigEntry
+
+    def __init__(self, hass: HomeAssistant, config_entry: MetConfigEntry) -> None:
         """Initialize my coordinator."""
         self.demo_scenario = config_entry.options.get(CONF_DEMO_DATA, DEMO_OFF)
         is_demo = self.demo_scenario != DEMO_OFF
@@ -21,25 +38,100 @@ class MetCoordinator(DataUpdateCoordinator):
             hass,
             _LOGGER,
             # Name of the data. For logging purposes.
-            name=name,
+            name=config_entry.data[CONF_NAME],
             config_entry=config_entry,
             # Polling interval. Will only be polled if there are subscribers.
             # Demo data is relative to now, so it is refreshed more often.
             update_interval=timedelta(minutes=1 if is_demo else 7),
         )
-        self._metApi = met_api
-        self.lat = lat
-        self.long = long
+        self._api = async_get_api(hass)
+        self.lat: float = config_entry.data[CONF_LATITUDE]
+        self.lon: float = config_entry.data[CONF_LONGITUDE]
 
-
-    async def _async_update_data(self):
+    async def _async_update_data(self) -> dict[str, Any]:
         """Fetch data from API endpoint."""
         if self.demo_scenario != DEMO_OFF:
             return get_demo_data(self.demo_scenario, dt_util.utcnow())
-        _LOGGER.debug("Fetching data from %s, %s", self.lat, self.long)
         try:
-            # TimeoutError and aiohttp.ClientError are already handled by
-            # the data update coordinator.
-            return await self._metApi.get_now_cast(self.lat, self.long)
-        except NotFound as err:
-            raise UpdateFailed("Met.no returned an error response") from err
+            data = await self._api.get_now_cast(self.lat, self.lon)
+        except (CannotConnect, NotFound) as err:
+            raise UpdateFailed(
+                translation_domain=DOMAIN,
+                translation_key="update_failed",
+                translation_placeholders={"error": str(err)},
+            ) from err
+        if not data.get("properties", {}).get("timeseries"):
+            raise UpdateFailed(
+                translation_domain=DOMAIN, translation_key="no_forecast"
+            )
+        return data
+
+    @property
+    def timeseries(self) -> list[dict[str, Any]]:
+        """Return the steps of the forecast."""
+        return self.data["properties"]["timeseries"]
+
+    @property
+    def radar_coverage(self) -> str | None:
+        """Return the status of the radar."""
+        return self.data["properties"].get("meta", {}).get("radar_coverage")
+
+    @property
+    def radar_online(self) -> bool:
+        """Return if there is radar data for the location."""
+        return self.radar_coverage == "ok"
+
+    def _upcoming_rates(self) -> list[tuple[datetime, float | None]]:
+        """Return the rate now, followed by those for the next 90 minutes.
+
+        The first step from met.no can be a few minutes ahead. It is then used
+        as the rate now, like on the card.
+        """
+        now = dt_util.utcnow()
+        points = [
+            (
+                dt_util.parse_datetime(step["time"], raise_on_error=True),
+                step["data"]["instant"]["details"].get("precipitation_rate"),
+            )
+            for step in self.timeseries
+        ]
+        started = sum(time <= now for time, _ in points)
+        points = points[max(0, started - 1) :]
+        return [point for point in points if point[0] <= now + WINDOW]
+
+    @property
+    def precipitation_expected(self) -> bool | None:
+        """Return if there is precipitation now or in the next 90 minutes."""
+        rates = [rate for _, rate in self._upcoming_rates()]
+        if not self.radar_online or not rates:
+            return None
+        if any(rates):
+            return True
+        # Missing data is not the same as dry.
+        return None if None in rates else False
+
+    @property
+    def minutes_to_precipitation(self) -> int | None:
+        """Return minutes until precipitation, 0 during precipitation."""
+        if not self.radar_online:
+            return None
+        for index, (time, rate) in enumerate(self._upcoming_rates()):
+            if rate:
+                return _minutes_until(time) if index else 0
+        return None
+
+    @property
+    def minutes_to_dry(self) -> int | None:
+        """Return minutes until the precipitation that is falling now stops."""
+        if self.minutes_to_precipitation != 0:
+            return None
+        for time, rate in self._upcoming_rates():
+            if not rate:
+                # Missing data is not the same as dry.
+                return None if rate is None else _minutes_until(time)
+        return None
+
+
+def _minutes_until(time: datetime) -> int:
+    """Return whole minutes until a later time, at least 1."""
+    return max(1, round((time - dt_util.utcnow()).total_seconds() / 60))

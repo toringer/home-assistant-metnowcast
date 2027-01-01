@@ -175,12 +175,12 @@ CONDITIONS_MAP = {
 }
 
 
-class InvalidAuth(HomeAssistantError):
-    """Error to indicate there is invalid auth."""
+class CannotConnect(HomeAssistantError):
+    """Error to indicate met.no cannot be reached, or refuses to answer."""
 
 
 class NotFound(HomeAssistantError):
-    """Error to indicate we cannot find weatcher information for the coordinate."""
+    """Error to indicate we cannot find weather information for the coordinate."""
 
 
 class NoCoverage(HomeAssistantError):

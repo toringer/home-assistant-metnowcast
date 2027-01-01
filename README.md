@@ -9,20 +9,45 @@
 
 Add precipitation nowcast to your Home Assistant. This component will add a weather sensor with data from the [met.no](https://www.met.no/) precipitation [nowcast](https://api.met.no/weatherapi/nowcast/2.0/documentation) service.
 
-The weather sensor holds precipitation data for the next 90 minutes. Detailed precipitation data is available in the `forecast` attribute.
+Only available for locations in the Nordic area with radar coverage.
 
-Only available for locations in the Nordic area.
+## Entities
+
+Each location gets:
+
+| Entity | Description |
+| --- | --- |
+| Weather | Current weather, and precipitation for every five minutes |
+| Precipitation expected | On when there is precipitation now or in the next 90 minutes |
+| Time to precipitation | Minutes until precipitation. 0 during precipitation, and unknown when none is expected |
+| Time to dry | Minutes until the precipitation that is falling now stops, also for a short break. Unknown when it is dry, or when it does not stop in the next 90 minutes |
+
+The last three are made for automations and are updated every minute. They are unknown when there is no radar data.
+
+The forecast is fetched from met.no every seven minutes. The `weather.get_forecasts` action returns precipitation as the amount in mm for each five minutes. The `forecast_json` attribute of the weather entity has the rate in mm/h.
 
 ## Installation
 
-- Ensure that [HACS](https://hacs.xyz/) is installed.
-- In HACS / Integrations / menu / Custom repositories, add the url the this repository.
+Requires Home Assistant 2026.3 or newer.
+
+- Open the Marketplace in Home Assistant. Before Home Assistant 2026.11, install [HACS](https://hacs.xyz/) and use that instead.
+- Add the URL of this repository as a custom repository, with the type integration.
 - Search for and install the Met.no Nowcast integration.
-- Restart Home Assistant.
+- Restart Home Assistant if it asks you to.
 
 ## Configuration
 
-Configuration of the integration is done through Configuration > Integrations where you enter coordinates.
+[![Open your Home Assistant instance and start setting up a new integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=metnowcast)
+
+Go to **Settings > Devices & services > Add integration**, search for **Met.no Nowcast**, and choose a name and a location on the map. Repeat this for every location you want.
+
+To rename or move a location, select **Reconfigure** in its menu. It keeps its entities.
+
+## Removal
+
+- Go to **Settings > Devices & services > Met.no Nowcast** and delete every location.
+- Remove the integration in the Marketplace, or in HACS, and restart Home Assistant.
+- Remove the cards from your dashboards.
 
 ## Display precipitation
 
@@ -61,3 +86,9 @@ The times are always counted from now. To trigger an automation, switch from one
 The location keeps its entity, so nothing needs to be changed when you turn demo data off. Automations using the location will react to the demo data while it is on. The card then shows **Demo**, and the `demo_data` attribute holds the chosen option (`off` for real data).
 
 Locations named `debug` used to get random data. They are switched to **Rain on the way** when you upgrade, and the name no longer has a special meaning.
+
+## Data and license
+
+The data comes from [MET Norway](https://www.met.no/en) and is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The rate is converted to an amount in the forecast of the weather entity. See the [terms of service](https://api.met.no/doc/TermsOfService) of met.no.
+
+This integration is not made or endorsed by MET Norway.

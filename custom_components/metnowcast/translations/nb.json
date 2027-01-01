@@ -1,0 +1,85 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Legg til et sted",
+        "data": {
+          "name": "Navn",
+          "location": "Sted"
+        },
+        "data_description": {
+          "name": "Brukes i navnet på entitetene.",
+          "location": "Må være i Norden og innenfor radardekning."
+        }
+      },
+      "reconfigure": {
+        "title": "Endre stedet",
+        "data": {
+          "name": "Navn",
+          "location": "Sted"
+        },
+        "data_description": {
+          "name": "Brukes i navnet på entitetene.",
+          "location": "Må være i Norden og innenfor radardekning."
+        }
+      }
+    },
+    "error": {
+      "not_found": "Met.no har ikke nåvarsel for dette stedet. Bare Norden er dekket.",
+      "cannot_connect": "Fikk ikke svar fra met.no. Prøv igjen senere.",
+      "unknown": "Uventet feil",
+      "no_coverage": "Ingen radardekning for dette stedet"
+    },
+    "abort": {
+      "already_configured": "Stedet er allerede lagt til",
+      "reconfigure_successful": "Stedet ble endret"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "demo_data": "Demodata"
+        },
+        "data_description": {
+          "demo_data": "Erstatter varselet med oppdiktede data, for å lage dashbord og teste automasjoner. Automasjoner som bruker stedet, reagerer på dem."
+        }
+      }
+    }
+  },
+  "selector": {
+    "demo_data": {
+      "options": {
+        "off": "Av",
+        "rain_soon": "Regn på vei (om 20 min)",
+        "rain_stopping": "Regn som gir seg (om 30 min)",
+        "snow_soon": "Snø på vei (om 20 min)",
+        "dry": "Tørt",
+        "radar_unavailable": "Radar utilgjengelig"
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "precipitation_expected": {
+        "name": "Nedbør ventet"
+      }
+    },
+    "sensor": {
+      "time_to_precipitation": {
+        "name": "Tid til nedbør"
+      },
+      "time_to_dry": {
+        "name": "Tid til opphold"
+      }
+    }
+  },
+  "exceptions": {
+    "update_failed": {
+      "message": "Kunne ikke oppdatere varselet: {error}"
+    },
+    "no_forecast": {
+      "message": "Met.no returnerte ikke noe varsel"
+    }
+  }
+}

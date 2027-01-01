@@ -1,109 +1,66 @@
-"""Run with: python -m unittest discover tests"""
-import asyncio
+"""Test the demo data."""
 import json
-import sys
-import unittest
-from datetime import datetime, timezone
-from pathlib import Path
-from types import SimpleNamespace
-from unittest.mock import MagicMock
+from datetime import datetime
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
+import pytest
 
-from custom_components.metnowcast import async_migrate_entry
 from custom_components.metnowcast.const import DEMO_SCENARIOS
-from custom_components.metnowcast.demo import get_demo_data
-from custom_components.metnowcast.weather import NowcastWeather
 
-NOW = datetime(2027, 1, 1, 12, 3, 20, tzinfo=timezone.utc)
-
-
-def entity_for(scenario, name="Oslo"):
-    coordinator = SimpleNamespace(
-        data=get_demo_data(scenario, NOW), demo_scenario=scenario
-    )
-    return NowcastWeather(coordinator, name, None, name, 59.91, 10.75)
+WEATHER = "weather.met_no_nowcast_oslo"
+EXPECTED = "binary_sensor.met_no_nowcast_oslo_precipitation_expected"
+TIME = "sensor.met_no_nowcast_oslo_time_to_precipitation"
+DRY = "sensor.met_no_nowcast_oslo_time_to_dry"
 
 
-def rates(entity):
-    return [
-        item["precipitation"]
-        for item in json.loads(entity.extra_state_attributes["forecast_json"])
-    ]
+@pytest.mark.parametrize(
+    ("scenario", "condition", "expected", "minutes", "dry"),
+    [
+        ("rain_soon", "rainy", "on", "20", "unknown"),
+        ("rain_stopping", "rainy", "on", "0", "30"),
+        ("snow_soon", "snowy", "on", "20", "unknown"),
+        ("dry", "cloudy", "off", "unknown", "unknown"),
+        ("radar_unavailable", "cloudy", "unknown", "unknown", "unknown"),
+    ],
+)
+async def test_scenarios(
+    hass,
+    aioclient_mock,
+    freezer,
+    make_entry,
+    scenario,
+    condition,
+    expected,
+    minutes,
+    dry,
+):
+    """Every entity follows the scenario, without calling met.no."""
+    entry = make_entry(options={"demo_data": scenario})
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    state = hass.states.get(WEATHER)
+    assert state.state == condition
+    assert state.attributes["demo_data"] == scenario
+    assert state.attributes["radar_online"] is (scenario != "radar_unavailable")
+    assert state.attributes["has_precipitation"] is (expected == "on")
+    assert hass.states.get(EXPECTED).state == expected
+    assert hass.states.get(TIME).state == minutes
+    assert hass.states.get(DRY).state == dry
+    assert aioclient_mock.call_count == 0
+
+    forecast = json.loads(state.attributes["forecast_json"])
+    first, last = (datetime.fromisoformat(forecast[i]["datetime"]) for i in (0, -1))
+    assert (last - first).total_seconds() >= 95 * 60
 
 
-class DemoDataTest(unittest.TestCase):
-    def test_rain_and_snow_start_in_20_minutes(self):
-        for scenario, condition in (("rain_soon", "rainy"), ("snow_soon", "snowy")):
-            entity = entity_for(scenario)
-            values = rates(entity)
-            self.assertEqual(values[:4], [0, 0, 0, 0])
-            self.assertTrue(all(value > 0 for value in values[4:10]))
-            self.assertEqual(entity.condition, condition)
-            self.assertTrue(entity.extra_state_attributes["has_precipitation"])
-
-    def test_rain_stops_in_30_minutes(self):
-        values = rates(entity_for("rain_stopping"))
-        self.assertTrue(all(value > 0 for value in values[:6]))
-        self.assertTrue(all(value == 0 for value in values[6:]))
-
-    def test_dry(self):
-        entity = entity_for("dry")
-        self.assertEqual(set(rates(entity)), {0})
-        self.assertFalse(entity.extra_state_attributes["has_precipitation"])
-        self.assertEqual(entity.condition, "cloudy")
-
-    def test_radar_unavailable(self):
-        entity = entity_for("radar_unavailable")
-        attributes = entity.extra_state_attributes
-        self.assertFalse(attributes["radar_online"])
-        self.assertFalse(attributes["has_precipitation"])
-        self.assertEqual(set(rates(entity)), {None})
-
-    def test_covers_more_than_90_minutes_and_marks_the_entity(self):
-        for scenario in DEMO_SCENARIOS:
-            entity = entity_for(scenario)
-            forecast = json.loads(entity.extra_state_attributes["forecast_json"])
-            first, last = (
-                datetime.fromisoformat(forecast[i]["datetime"]) for i in (0, -1)
-            )
-            self.assertEqual(first, NOW)
-            self.assertGreaterEqual((last - first).total_seconds(), 95 * 60)
-            self.assertEqual(entity.extra_state_attributes["demo_data"], scenario)
-            self.assertIsNotNone(entity.native_temperature)
-            self.assertIsNotNone(entity.humidity)
-            self.assertIsNotNone(entity.native_wind_speed)
-            self.assertIsNotNone(entity.wind_bearing)
-
-    def test_name_debug_has_no_special_meaning(self):
-        self.assertEqual(set(rates(entity_for("dry", name="debug"))), {0})
-
-
-class MigrationTest(unittest.TestCase):
-    def migrate(self, name, version, minor_version, options=None):
-        entry = SimpleNamespace(
-            version=version,
-            minor_version=minor_version,
-            data={"name": name, "latitude": 59.912345, "longitude": 10.75},
-            options=options or {},
+async def test_changing_the_option_reloads(hass, make_entry):
+    """Choosing another scenario takes effect right away."""
+    entry = make_entry(options={"demo_data": "dry"})
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    for scenario in DEMO_SCENARIOS:
+        flow = await hass.config_entries.options.async_init(entry.entry_id)
+        await hass.config_entries.options.async_configure(
+            flow["flow_id"], {"demo_data": scenario}
         )
-        hass = MagicMock()
-        hass.config_entries.async_update_entry.side_effect = (
-            lambda target, **changes: target.__dict__.update(changes)
-        )
-        self.assertTrue(asyncio.run(async_migrate_entry(hass, entry)))
-        self.assertEqual((entry.version, entry.minor_version), (2, 2))
-        return entry
-
-    def test_debug_location_gets_demo_data(self):
-        for version in ((1, 1), (2, 0), (2, 1)):
-            entry = self.migrate("debug", *version)
-            self.assertEqual(entry.options, {"demo_data": "rain_soon"})
-
-    def test_other_locations_keep_real_data(self):
-        self.assertEqual(self.migrate("Oslo", 2, 1).options, {})
-        self.assertEqual(self.migrate("Oslo", 1, 1).data["latitude"], 59.9123)
-
-
-if __name__ == "__main__":
-    unittest.main()
+        await hass.async_block_till_done()
+        assert hass.states.get(WEATHER).attributes["demo_data"] == scenario

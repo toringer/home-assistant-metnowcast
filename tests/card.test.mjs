@@ -69,7 +69,8 @@ test("headline: starts and stops", () => {
 });
 
 test("headline: names snow and sleet", () => {
-  assert.equal(headline(series(0, 1), now, "Snow"), "Snow in 5 min");
+  assert.equal(headline(series(0, 1), now, "snowy"), "Snow in 5 min");
+  assert.equal(headline(series(0, 1), now, "snowy-rainy"), "Sleet in 5 min");
 });
 
 test("headline: missing data is not reported as dry", () => {
@@ -122,4 +123,15 @@ test("the card is suggested only for this integration's weather entities", () =>
   });
   for (const id of ["weather.other", "sensor.nowcast", "weather.unregistered"])
     assert.equal(card.getEntitySuggestion(hass, id), null);
+});
+
+test("headline follows the language of the user", () => {
+  const nb = (...rates) => headline(series(...rates), now, "rainy", "nb");
+  assert.equal(nb(0, 1), "Regn om 5 min");
+  assert.equal(nb(1, 1, 0), "Gir seg om 10 min");
+  assert.equal(nb(...fill(19, 1)), "Regn de neste 90 minuttene");
+  assert.equal(nb(...fill(19, 0)), "Ingen nedbør neste 90 minutter");
+  assert.equal(nb(null), "Ingen varseldata");
+  assert.equal(headline(series(0, 1), now, "snowy", "nn"), "Snø om 5 min");
+  assert.equal(headline(series(0, 1), now, "rainy", "de"), "Rain in 5 min");
 });

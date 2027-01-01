@@ -1,21 +1,38 @@
 {
   "config": {
-    "abort": {
-      "already_configured": "Device is already configured"
-    },
-    "error": {
-      "not_found": "Could not find weather information for the coordinates",
-      "unknown": "Unexpected error",
-      "no_coverage": "No radar coverage for these coordinates"
-    },
     "step": {
       "user": {
+        "title": "Add a location",
         "data": {
           "name": "Name",
-          "latitude": "Latitude",
-          "longitude": "Longitude"
+          "location": "Location"
+        },
+        "data_description": {
+          "name": "Used in the name of the entities.",
+          "location": "Must be in the Nordic area and within radar coverage."
+        }
+      },
+      "reconfigure": {
+        "title": "Change the location",
+        "data": {
+          "name": "Name",
+          "location": "Location"
+        },
+        "data_description": {
+          "name": "Used in the name of the entities.",
+          "location": "Must be in the Nordic area and within radar coverage."
         }
       }
+    },
+    "error": {
+      "not_found": "Met.no has no nowcast for this location. Only the Nordic area is covered.",
+      "cannot_connect": "Could not get an answer from met.no. Try again later.",
+      "unknown": "Unexpected error",
+      "no_coverage": "No radar coverage for this location"
+    },
+    "abort": {
+      "already_configured": "This location is already added",
+      "reconfigure_successful": "The location was changed"
     }
   },
   "options": {
@@ -40,6 +57,29 @@
         "dry": "Dry",
         "radar_unavailable": "Radar unavailable"
       }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "precipitation_expected": {
+        "name": "Precipitation expected"
+      }
+    },
+    "sensor": {
+      "time_to_precipitation": {
+        "name": "Time to precipitation"
+      },
+      "time_to_dry": {
+        "name": "Time to dry"
+      }
+    }
+  },
+  "exceptions": {
+    "update_failed": {
+      "message": "Could not update the forecast: {error}"
+    },
+    "no_forecast": {
+      "message": "Met.no returned no forecast"
     }
   }
 }

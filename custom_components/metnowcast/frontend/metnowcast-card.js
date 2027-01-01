@@ -5,6 +5,59 @@ const MINUTE = 60000;
 const WINDOW_MINUTES = 90;
 const SCALE_STEPS = [4, 6, 10, 20, 30, 40, 60, 80, 100];
 
+const ENGLISH = {
+  rain: "Rain",
+  sleet: "Sleet",
+  snow: "Snow",
+  startsIn: (kind, minutes) => `${kind} in ${minutes} min`,
+  stopsIn: (minutes) => `Stops in ${minutes} min`,
+  wet: (kind, minutes) => `${kind} for the next ${minutes} minutes`,
+  dry: (minutes) => `No precipitation next ${minutes} minutes`,
+  noData: "No forecast data",
+  incomplete: "Forecast incomplete",
+  title: "Precipitation",
+  noEntity: "No entity selected",
+  notFound: "Entity not found",
+  unavailable: "Forecast unavailable",
+  radar: "Radar unavailable",
+  coverage: {},
+  now: "Now",
+  unit: "mm/h",
+  chart: "Precipitation in mm/h. Use the arrow keys to read values.",
+  table: "Precipitation forecast",
+  missing: "No data",
+};
+
+const NORWEGIAN = {
+  rain: "Regn",
+  sleet: "Sludd",
+  snow: "Snø",
+  startsIn: (kind, minutes) => `${kind} om ${minutes} min`,
+  stopsIn: (minutes) => `Gir seg om ${minutes} min`,
+  wet: (kind, minutes) => `${kind} de neste ${minutes} minuttene`,
+  dry: (minutes) => `Ingen nedbør neste ${minutes} minutter`,
+  noData: "Ingen varseldata",
+  incomplete: "Ufullstendig varsel",
+  title: "Nedbør",
+  noEntity: "Ingen entitet valgt",
+  notFound: "Fant ikke entiteten",
+  unavailable: "Varselet er utilgjengelig",
+  radar: "Radar utilgjengelig",
+  coverage: {
+    "temporarily unavailable": "midlertidig utilgjengelig",
+    "no coverage": "ingen dekning",
+  },
+  now: "Nå",
+  unit: "mm/t",
+  chart: "Nedbør i mm/t. Bruk piltastene for å lese verdier.",
+  table: "Nedbørsvarsel",
+  missing: "Ingen data",
+};
+
+function textsFor(language) {
+  return /^(nb|nn|no)\b/.test(language) ? NORWEGIAN : ENGLISH;
+}
+
 /** Parse the entity's forecast_json into sorted {time, rate} points. */
 export function parseForecast(json) {
   let data;
@@ -42,20 +95,20 @@ function rateAt(points, time) {
 }
 
 /** Summarise upcoming points. Missing data is never reported as dry. */
-export function headline(points, now, kind = "Rain") {
-  if (!points.some((point) => point.rate !== null)) return "No forecast data";
+export function headline(points, now, condition, language) {
+  const texts = textsFor(language);
+  const kind = precipitationKind(condition, texts);
+  if (!points.some((point) => point.rate !== null)) return texts.noData;
   const wet = points[0].rate > 0;
   const change = points.find((point) => point.rate === null || point.rate > 0 !== wet);
-  if (change?.rate === null) return "Forecast incomplete";
+  if (change?.rate === null) return texts.incomplete;
   if (change) {
     const minutes = Math.max(1, Math.round((change.time - now) / MINUTE));
-    return wet ? `Stops in ${minutes} min` : `${kind} in ${minutes} min`;
+    return wet ? texts.stopsIn(minutes) : texts.startsIn(kind, minutes);
   }
   const last = points[points.length - 1].time;
   const span = Math.max(5, Math.round((last - now) / MINUTE / 5) * 5);
-  return wet
-    ? `${kind} for the next ${span} minutes`
-    : `No precipitation next ${span} minutes`;
+  return wet ? texts.wet(kind, span) : texts.dry(span);
 }
 
 /** Top of the value axis. The minimum keeps drizzle looking like drizzle. */
@@ -94,10 +147,10 @@ function isNowcastEntity(entity) {
   return entity?.platform === "metnowcast" && entity.entity_id.startsWith("weather.");
 }
 
-function precipitationKind(condition) {
-  if (condition === "snowy") return "Snow";
-  if (condition === "snowy-rainy") return "Sleet";
-  return "Rain";
+function precipitationKind(condition, texts) {
+  if (condition === "snowy") return texts.snow;
+  if (condition === "snowy-rainy") return texts.sleet;
+  return texts.rain;
 }
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -244,6 +297,14 @@ class MetnowcastCard extends HTMLElement {
     clearTimeout(this._hideTimer);
   }
 
+  get _language() {
+    return this._hass.locale?.language ?? this._hass.language;
+  }
+
+  get _texts() {
+    return textsFor(this._language);
+  }
+
   _openEntity() {
     if (!this._hass?.states[this._config.entity]) return;
     this.dispatchEvent(
@@ -261,23 +322,27 @@ class MetnowcastCard extends HTMLElement {
     this._tooltip.hidden = true;
     this.toggleAttribute("dark", Boolean(this._hass.themes?.darkMode));
 
+    const texts = this._texts;
     const { entity, title } = this._config;
     const state = this._hass.states[entity];
     this._title.textContent =
-      title || state?.attributes.friendly_name || "Precipitation";
+      title || state?.attributes.friendly_name || texts.title;
     this._demo.hidden = (state?.attributes.demo_data ?? "off") === "off";
 
-    if (!entity) return this._showMessage("No entity selected");
-    if (!state) return this._showMessage("Entity not found", entity);
-    if (state.state === "unavailable") return this._showMessage("Forecast unavailable");
+    if (!entity) return this._showMessage(texts.noEntity);
+    if (!state) return this._showMessage(texts.notFound, entity);
+    if (state.state === "unavailable") return this._showMessage(texts.unavailable);
     if (!state.attributes.radar_online) {
       const coverage = state.attributes.radar_coverage;
-      return this._showMessage("Radar unavailable", coverage && `Met.no: ${coverage}`);
+      return this._showMessage(
+        texts.radar,
+        coverage && `Met.no: ${texts.coverage[coverage] ?? coverage}`,
+      );
     }
 
     const now = Date.now();
     const points = upcoming(parseForecast(state.attributes.forecast_json), now);
-    const summary = headline(points, now, precipitationKind(state.state));
+    const summary = headline(points, now, state.state, this._language);
     if (!points.some((point) => point.rate !== null)) return this._showMessage(summary);
     this._headline.textContent = summary;
     if (this._width > 0) this._drawChart(points, now, summary);
@@ -306,7 +371,7 @@ class MetnowcastCard extends HTMLElement {
       viewBox: `0 0 ${width} ${height}`,
       role: "img",
       tabindex: "0",
-      "aria-label": `${summary}. Precipitation in mm/h. Use the arrow keys to read values.`,
+      "aria-label": `${summary}. ${this._texts.chart}`,
     });
 
     for (const value of [0, max / 2, max]) {
@@ -322,7 +387,7 @@ class MetnowcastCard extends HTMLElement {
       );
     }
     svg.append(
-      svgElement("text", { x: MARGIN.left, y: MARGIN.top - 8 }, "mm/h"),
+      svgElement("text", { x: MARGIN.left, y: MARGIN.top - 8 }, this._texts.unit),
     );
     // A narrow card only has room for the first and last label.
     const labelStep = width < 270 ? WINDOW_MINUTES : 30;
@@ -334,7 +399,7 @@ class MetnowcastCard extends HTMLElement {
         svgElement(
           "text",
           { x: position, y: height - 4, "text-anchor": anchor },
-          minutes === 0 ? "Now" : `+${minutes} min`,
+          minutes === 0 ? this._texts.now : `+${minutes} min`,
         ),
       );
     }
@@ -418,12 +483,12 @@ class MetnowcastCard extends HTMLElement {
     const wrapper = document.createElement("div");
     wrapper.className = "visually-hidden";
     const table = document.createElement("table");
-    table.createCaption().textContent = "Precipitation forecast";
+    table.createCaption().textContent = this._texts.table;
     for (const point of points) {
       const row = table.insertRow();
       row.insertCell().textContent = this._formatTime(point.time);
       row.insertCell().textContent =
-        point.rate === null ? "No data" : this._formatRate(point.rate);
+        point.rate === null ? this._texts.missing : this._formatRate(point.rate);
     }
     wrapper.append(table);
     return wrapper;
@@ -432,7 +497,7 @@ class MetnowcastCard extends HTMLElement {
   _formatRate(rate) {
     const language = this._hass.locale?.language;
     const value = rate.toLocaleString(language, { maximumFractionDigits: 1 });
-    return `${value} mm/h`;
+    return `${value} ${this._texts.unit}`;
   }
 
   _formatTime(time) {
