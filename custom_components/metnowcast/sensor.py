@@ -1,8 +1,8 @@
-"""Sensors for when precipitation starts and stops."""
+"""Sensors for a location."""
 from __future__ import annotations
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
-from homeassistant.const import UnitOfTime
+from homeassistant.const import UnitOfPrecipitationDepth, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -23,6 +23,7 @@ async def async_setup_entry(
         [
             TimeToPrecipitation(entry.runtime_data, "time_to_precipitation"),
             TimeToDry(entry.runtime_data, "time_to_dry"),
+            PrecipitationAmount(entry.runtime_data, "precipitation_amount"),
         ]
     )
 
@@ -51,3 +52,16 @@ class TimeToDry(CountdownSensor):
     def native_value(self) -> int | None:
         """Return the number of minutes."""
         return self.coordinator.minutes_to_dry
+
+
+class PrecipitationAmount(CountdownEntity, SensorEntity):
+    """Precipitation in the next 90 minutes."""
+
+    _attr_device_class = SensorDeviceClass.PRECIPITATION
+    _attr_native_unit_of_measurement = UnitOfPrecipitationDepth.MILLIMETERS
+    _attr_suggested_display_precision = 1
+
+    @property
+    def native_value(self) -> float | None:
+        """Return the amount."""
+        return self.coordinator.precipitation_amount

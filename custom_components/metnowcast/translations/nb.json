@@ -71,6 +71,9 @@
       },
       "time_to_dry": {
         "name": "Tid til opphold"
+      },
+      "precipitation_amount": {
+        "name": "Nedbør neste 90 minutter"
       }
     }
   },

@@ -5,7 +5,10 @@ import { test } from "node:test";
 globalThis.HTMLElement = class {};
 globalThis.customElements = { get: () => undefined, define: () => {} };
 globalThis.window = {};
-const { headline, parseForecast, scaleMax, smoothPath, upcoming } = await import(
+const {
+  amount, blocks, headline, intensity, locationName, parseForecast, scaleMax,
+  smoothPath, upcoming,
+} = await import(
   "../custom_components/metnowcast/frontend/metnowcast-card.js"
 );
 
@@ -134,4 +137,50 @@ test("headline follows the language of the user", () => {
   assert.equal(nb(null), "Ingen varseldata");
   assert.equal(headline(series(0, 1), now, "snowy", "nn"), "Snø om 5 min");
   assert.equal(headline(series(0, 1), now, "rainy", "de"), "Rain in 5 min");
+});
+
+test("blocks: one for every five minutes, starting now", () => {
+  const result = blocks(series(0, 0, 3, ...fill(16, 0)), now);
+  assert.equal(result.length, 18);
+  assert.deepEqual(result[2], {
+    start: now + 10 * MIN, end: now + 15 * MIN, rate: 3,
+  });
+  assert.equal(result.filter((block) => block.rate > 0).length, 1);
+});
+
+test("blocks: rain that is falling now shows in the first block", () => {
+  const at = now + 2 * MIN;
+  const result = blocks(upcoming(series(3, ...fill(22, 0)), at), at);
+  assert.ok(result[0].rate > 0);
+  assert.equal(result[1].rate, 0);
+});
+
+test("blocks: missing data is not dry", () => {
+  const result = blocks(series(0, null, 0), now);
+  assert.deepEqual(result.slice(0, 4).map((block) => block.rate), [0, null, 0, null]);
+});
+
+test("amount adds up the rate over the period", () => {
+  // 90 minutes of 2 mm/h
+  assert.ok(Math.abs(amount(series(...fill(19, 2)), now) - 3) < 1e-9);
+  assert.equal(amount(series(...fill(19, 0)), now), 0);
+});
+
+test("amount is unknown when part of the period is missing", () => {
+  assert.equal(amount(series(1, null, ...fill(17, 1)), now), null);
+  assert.equal(amount(series(1, 1, 1), now), null);
+  assert.equal(amount([], now), null);
+});
+
+test("intensity has a level for none, light, moderate, heavy and very heavy", () => {
+  const levels = [0, 0.1, 0.5, 1.9, 2, 4.9, 5, 50].map(intensity);
+  assert.deepEqual(levels, [0, 1, 2, 2, 3, 3, 4, 4]);
+  assert.equal(intensity(null), null);
+});
+
+test("locationName leaves out the name of the integration", () => {
+  assert.equal(locationName("Met.no Nowcast: Kongsberg"), "Kongsberg");
+  // A name chosen by the user is kept as it is.
+  assert.equal(locationName("Cabin: rain"), "Cabin: rain");
+  assert.equal(locationName(undefined), undefined);
 });

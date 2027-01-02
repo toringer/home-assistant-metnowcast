@@ -3,6 +3,9 @@
 const CARD_TYPE = "metnowcast-card";
 const MINUTE = 60000;
 const WINDOW_MINUTES = 90;
+const BLOCK_MINUTES = 5;
+// Lowest rate in mm/h for moderate, heavy and very heavy precipitation.
+const INTENSITY_LIMITS = [0.5, 2, 5];
 const SCALE_STEPS = [4, 6, 10, 20, 30, 40, 60, 80, 100];
 
 const ENGLISH = {
@@ -23,6 +26,9 @@ const ENGLISH = {
   coverage: {},
   now: "Now",
   unit: "mm/h",
+  layout: "Layout",
+  graph: "Graph",
+  compact: "Compact",
   chart: "Precipitation in mm/h. Use the arrow keys to read values.",
   table: "Precipitation forecast",
   missing: "No data",
@@ -49,6 +55,9 @@ const NORWEGIAN = {
   },
   now: "Nå",
   unit: "mm/t",
+  layout: "Visning",
+  graph: "Graf",
+  compact: "Kompakt",
   chart: "Nedbør i mm/t. Bruk piltastene for å lese verdier.",
   table: "Nedbørsvarsel",
   missing: "Ingen data",
@@ -111,6 +120,39 @@ export function headline(points, now, condition, language) {
   return wet ? texts.wet(kind, span) : texts.dry(span);
 }
 
+/** Whether there is a value for the whole period. */
+function isComplete(points, now) {
+  const end = now + (WINDOW_MINUTES - BLOCK_MINUTES) * MINUTE;
+  return points.at(-1)?.time >= end && points.every((point) => point.rate !== null);
+}
+
+/** Total precipitation in mm, or null if part of the period is missing. */
+export function amount(points, now) {
+  if (!isComplete(points, now)) return null;
+  return points.slice(1).reduce((total, point, i) => {
+    const hours = (point.time - points[i].time) / (60 * MINUTE);
+    return total + ((points[i].rate + point.rate) / 2) * hours;
+  }, 0);
+}
+
+/** The highest rate in every five minutes, or null where data is missing. */
+export function blocks(points, now) {
+  return Array.from({ length: WINDOW_MINUTES / BLOCK_MINUTES }, (_, i) => {
+    const start = now + i * BLOCK_MINUTES * MINUTE;
+    const end = start + BLOCK_MINUTES * MINUTE;
+    const rates = points
+      .filter((point) => point.time >= start && point.time < end && point.rate !== null)
+      .map((point) => point.rate);
+    return { start, end, rate: rates.length ? Math.max(...rates) : null };
+  });
+}
+
+/** Level from 0 (dry) to 4 (very heavy), or null where data is missing. */
+export function intensity(rate) {
+  if (rate === null) return null;
+  return rate > 0 ? 1 + INTENSITY_LIMITS.filter((limit) => rate >= limit).length : 0;
+}
+
 /** Top of the value axis. The minimum keeps drizzle looking like drizzle. */
 export function scaleMax(points) {
   const max = Math.max(0, ...points.map((point) => point.rate ?? 0));
@@ -143,6 +185,11 @@ export function smoothPath(points) {
   return path;
 }
 
+/** Name of the location, without the prefix from get_device_info in entity.py. */
+export function locationName(name) {
+  return name?.replace(/^Met\.no Nowcast: /, "");
+}
+
 function isNowcastEntity(entity) {
   return entity?.platform === "metnowcast" && entity.entity_id.startsWith("weather.");
 }
@@ -165,8 +212,15 @@ function svgElement(name, attributes, text) {
 
 const TEMPLATE = `
 <style>
-  :host { display: block; height: 100%; --rain: #257de0; }
-  :host([dark]) { --rain: #338ced; }
+  :host {
+    display: block; height: 100%; --rain: #257de0;
+    --level-1: #84b9f3; --level-2: #338ced; --level-3: #1b64be; --level-4: #0e3d7e;
+  }
+  /* A higher rate has more contrast to the card in both themes. */
+  :host([dark]) {
+    --rain: #338ced;
+    --level-1: #1757ac; --level-2: #257de0; --level-3: #6aabf1; --level-4: #cce3fd;
+  }
   ha-card { box-sizing: border-box; height: 100%; padding: 16px; }
   .title { color: var(--secondary-text-color); font-size: 14px; line-height: 20px; }
   .demo {
@@ -182,6 +236,15 @@ const TEMPLATE = `
     outline: 2px solid var(--primary-color); outline-offset: 2px; border-radius: 4px;
   }
   .plot { position: relative; height: 160px; }
+  :host([compact]) .plot { height: 46px; }
+  :host([compact]) .tooltip { top: -28px; }
+  .level-0 { fill: var(--divider-color); }
+  .level-1 { fill: var(--level-1); }
+  .level-2 { fill: var(--level-2); }
+  .level-3 { fill: var(--level-3); }
+  .level-4 { fill: var(--level-4); }
+  .level-missing { fill: none; stroke: var(--secondary-text-color); stroke-dasharray: 2 2; }
+  .selected { fill: none; stroke: var(--primary-text-color); stroke-width: 2; }
   svg { display: block; width: 100%; height: 100%; touch-action: pan-y; }
   text { fill: var(--secondary-text-color); font-size: 12px; }
   .grid { stroke: var(--divider-color); stroke-width: 1; }
@@ -217,6 +280,7 @@ const TEMPLATE = `
   </div>
 </ha-card>`;
 
+const STRIP_HEIGHT = 24;
 const MARGIN = { top: 22, right: 12, bottom: 22, left: 34 };
 
 class MetnowcastCard extends HTMLElement {
@@ -237,6 +301,8 @@ class MetnowcastCard extends HTMLElement {
   }
 
   static getConfigForm() {
+    // There is no hass object here, but Home Assistant sets the page language.
+    const texts = textsFor(document.documentElement.lang);
     return {
       schema: [
         {
@@ -247,7 +313,22 @@ class MetnowcastCard extends HTMLElement {
           },
         },
         { name: "title", selector: { text: {} } },
+        {
+          name: "layout",
+          default: "graph",
+          selector: {
+            select: {
+              mode: "dropdown",
+              options: [
+                { value: "graph", label: texts.graph },
+                { value: "compact", label: texts.compact },
+              ],
+            },
+          },
+        },
       ],
+      // Home Assistant labels the other fields itself.
+      computeLabel: ({ name }) => (name === "layout" ? texts.layout : undefined),
     };
   }
 
@@ -275,7 +356,7 @@ class MetnowcastCard extends HTMLElement {
   }
 
   getCardSize() {
-    return 4;
+    return this._compact ? 3 : 4;
   }
 
   getGridOptions() {
@@ -295,6 +376,10 @@ class MetnowcastCard extends HTMLElement {
     this._resizeObserver.disconnect();
     clearInterval(this._timer);
     clearTimeout(this._hideTimer);
+  }
+
+  get _compact() {
+    return this._config.layout === "compact";
   }
 
   get _language() {
@@ -318,6 +403,7 @@ class MetnowcastCard extends HTMLElement {
 
   _render() {
     if (!this._config || !this._hass || !this.isConnected) return;
+    this.toggleAttribute("compact", this._compact);
     this._width = this._plot.clientWidth;
     this._tooltip.hidden = true;
     this.toggleAttribute("dark", Boolean(this._hass.themes?.darkMode));
@@ -326,7 +412,7 @@ class MetnowcastCard extends HTMLElement {
     const { entity, title } = this._config;
     const state = this._hass.states[entity];
     this._title.textContent =
-      title || state?.attributes.friendly_name || texts.title;
+      title || locationName(state?.attributes.friendly_name) || texts.title;
     this._demo.hidden = (state?.attributes.demo_data ?? "off") === "off";
 
     if (!entity) return this._showMessage(texts.noEntity);
@@ -344,8 +430,12 @@ class MetnowcastCard extends HTMLElement {
     const points = upcoming(parseForecast(state.attributes.forecast_json), now);
     const summary = headline(points, now, state.state, this._language);
     if (!points.some((point) => point.rate !== null)) return this._showMessage(summary);
-    this._headline.textContent = summary;
-    if (this._width > 0) this._drawChart(points, now, summary);
+    const total = amount(points, now);
+    const text = total ? `${summary} · ${this._formatAmount(total)}` : summary;
+    this._headline.textContent = text;
+    if (!this._width) return;
+    if (this._compact) this._drawStrip(points, now, text);
+    else this._drawChart(points, now, text);
   }
 
   _showMessage(summary, detail = "") {
@@ -354,6 +444,36 @@ class MetnowcastCard extends HTMLElement {
     message.className = "message";
     message.textContent = detail;
     this._chart.replaceChildren(message);
+  }
+
+  /** One block for every five minutes, coloured by the rate. */
+  _drawStrip(points, now, summary) {
+    const width = this._width;
+    const svg = this._svg(width, this._plot.clientHeight, summary);
+    const items = blocks(points, now);
+    const step = width / items.length;
+    const box = (i) => ({
+      x: i * step + 1, y: 1, width: step - 2, height: STRIP_HEIGHT - 2, rx: 2,
+    });
+    items.forEach(({ rate }, i) => {
+      const level = intensity(rate) ?? "missing";
+      svg.append(svgElement("rect", { class: `level-${level}`, ...box(i) }));
+    });
+    this._drawTimeLabels(svg, (minutes) => (minutes / WINDOW_MINUTES) * width);
+
+    const marker = svgElement("rect", { class: "selected", visibility: "hidden" });
+    svg.append(marker);
+    this._addReader(svg, marker, {
+      positions: items.map((_, i) => (i + 0.5) * step),
+      show: (index) => {
+        for (const [key, value] of Object.entries(box(index)))
+          marker.setAttribute(key, value);
+        const { start, end, rate } = items[index];
+        const value = rate === null ? this._texts.missing : this._formatRate(rate);
+        return `${this._formatTime(start)}–${this._formatTime(end)} · ${value}`;
+      },
+    });
+    this._chart.replaceChildren(svg, this._table(points));
   }
 
   _drawChart(points, now, summary) {
@@ -367,12 +487,7 @@ class MetnowcastCard extends HTMLElement {
       MARGIN.left + ((time - now) / (end - now)) * (right - MARGIN.left);
     const y = (rate) => bottom - (rate / max) * (bottom - MARGIN.top);
 
-    const svg = svgElement("svg", {
-      viewBox: `0 0 ${width} ${height}`,
-      role: "img",
-      tabindex: "0",
-      "aria-label": `${summary}. ${this._texts.chart}`,
-    });
+    const svg = this._svg(width, height, summary);
 
     for (const value of [0, max / 2, max]) {
       svg.append(
@@ -389,20 +504,7 @@ class MetnowcastCard extends HTMLElement {
     svg.append(
       svgElement("text", { x: MARGIN.left, y: MARGIN.top - 8 }, this._texts.unit),
     );
-    // A narrow card only has room for the first and last label.
-    const labelStep = width < 270 ? WINDOW_MINUTES : 30;
-    for (let minutes = 0; minutes <= WINDOW_MINUTES; minutes += labelStep) {
-      const position = x(now + minutes * MINUTE);
-      const anchor =
-        minutes === 0 ? "start" : right - position < 20 ? "end" : "middle";
-      svg.append(
-        svgElement(
-          "text",
-          { x: position, y: height - 4, "text-anchor": anchor },
-          minutes === 0 ? this._texts.now : `+${minutes} min`,
-        ),
-      );
-    }
+    this._drawTimeLabels(svg, (minutes) => x(now + minutes * MINUTE));
 
     // Missing values split the series, leaving a visible gap.
     const segments = [[]];
@@ -429,6 +531,54 @@ class MetnowcastCard extends HTMLElement {
     svg.append(marker);
 
     const known = points.filter((point) => point.rate !== null);
+    this._addReader(svg, marker, {
+      positions: known.map((point) => x(point.time)),
+      show: (index) => {
+        const { time, rate } = known[index];
+        hair.setAttribute("x1", x(time));
+        hair.setAttribute("x2", x(time));
+        dot.setAttribute("cx", x(time));
+        dot.setAttribute("cy", y(rate));
+        return `${this._formatTime(time)} · ${this._formatRate(rate)}`;
+      },
+    });
+
+    this._chart.replaceChildren(svg, this._table(points));
+  }
+
+  _svg(width, height, summary) {
+    return svgElement("svg", {
+      viewBox: `0 0 ${width} ${height}`,
+      role: "img",
+      tabindex: "0",
+      "aria-label": `${summary}. ${this._texts.chart}`,
+    });
+  }
+
+  /** Label the time axis. x gives the position of a number of minutes from now. */
+  _drawTimeLabels(svg, x) {
+    const right = x(WINDOW_MINUTES);
+    // A narrow card only has room for the first and last label.
+    const labelStep = this._width < 270 ? WINDOW_MINUTES : 30;
+    for (let minutes = 0; minutes <= WINDOW_MINUTES; minutes += labelStep) {
+      const position = x(minutes);
+      const anchor =
+        minutes === 0 ? "start" : right - position < 20 ? "end" : "middle";
+      svg.append(
+        svgElement(
+          "text",
+          { x: position, y: this._plot.clientHeight - 4, "text-anchor": anchor },
+          minutes === 0 ? this._texts.now : `+${minutes} min`,
+        ),
+      );
+    }
+  }
+
+  /**
+   * Read values with a pointer or the arrow keys. show(index) moves the marker
+   * to the value at that index and returns the text for the tooltip.
+   */
+  _addReader(svg, marker, { positions, show }) {
     let selected = -1;
     const hide = () => {
       selected = -1;
@@ -438,25 +588,24 @@ class MetnowcastCard extends HTMLElement {
     const select = (index) => {
       clearTimeout(this._hideTimer);
       selected = index;
-      const point = known[index];
-      const position = x(point.time);
-      hair.setAttribute("x1", position);
-      hair.setAttribute("x2", position);
-      dot.setAttribute("cx", position);
-      dot.setAttribute("cy", y(point.rate));
+      const position = positions[index];
+      this._tooltip.textContent = show(index);
       marker.setAttribute("visibility", "visible");
-      this._tooltip.textContent = `${this._formatTime(point.time)} · ${this._formatRate(point.rate)}`;
       this._tooltip.hidden = false;
       const tooltipWidth = this._tooltip.offsetWidth;
       const left =
-        position + 10 + tooltipWidth > width ? position - 10 - tooltipWidth : position + 10;
+        position + 10 + tooltipWidth > this._width
+          ? position - 10 - tooltipWidth
+          : position + 10;
       this._tooltip.style.left = `${Math.max(0, left)}px`;
     };
     const selectNearest = (event) => {
       const pointer = event.clientX - svg.getBoundingClientRect().left;
-      const distance = (point) => Math.abs(x(point.time) - pointer);
+      const distance = (position) => Math.abs(position - pointer);
       select(
-        known.reduce((best, p, i) => (distance(p) < distance(known[best]) ? i : best), 0),
+        positions.reduce(
+          (best, p, i) => (distance(p) < distance(positions[best]) ? i : best), 0,
+        ),
       );
     };
     svg.addEventListener("pointermove", selectNearest);
@@ -472,10 +621,8 @@ class MetnowcastCard extends HTMLElement {
       const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
       if (!step) return;
       event.preventDefault();
-      select(Math.min(known.length - 1, Math.max(0, selected + step)));
+      select(Math.min(positions.length - 1, Math.max(0, selected + step)));
     });
-
-    this._chart.replaceChildren(svg, this._table(points));
   }
 
   /** The same values for screen readers. */
@@ -498,6 +645,14 @@ class MetnowcastCard extends HTMLElement {
     const language = this._hass.locale?.language;
     const value = rate.toLocaleString(language, { maximumFractionDigits: 1 });
     return `${value} ${this._texts.unit}`;
+  }
+
+  _formatAmount(total) {
+    const language = this._hass.locale?.language;
+    const digits = { minimumFractionDigits: 1, maximumFractionDigits: 1 };
+    const value = Math.max(0.1, total).toLocaleString(language, digits);
+    // Non-breaking spaces keep the amount on one line.
+    return `${total < 0.05 ? "<\u00a0" : ""}${value}\u00a0mm`;
   }
 
   _formatTime(time) {

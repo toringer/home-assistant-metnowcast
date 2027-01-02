@@ -11,6 +11,9 @@
       },
       "time_to_dry": {
         "default": "mdi:weather-partly-cloudy"
+      },
+      "precipitation_amount": {
+        "default": "mdi:cup-water"
       }
     }
   }

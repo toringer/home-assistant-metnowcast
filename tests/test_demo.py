@@ -46,6 +46,8 @@ async def test_scenarios(
     assert hass.states.get(EXPECTED).state == expected
     assert hass.states.get(TIME).state == minutes
     assert hass.states.get(DRY).state == dry
+    assert state.attributes["apparent_temperature"] < state.attributes["temperature"]
+    assert state.attributes["uv_index"] == 1.2
     assert aioclient_mock.call_count == 0
 
     forecast = json.loads(state.attributes["forecast_json"])
