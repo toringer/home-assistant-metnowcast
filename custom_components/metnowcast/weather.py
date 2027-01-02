@@ -101,6 +101,16 @@ class NowcastWeather(SingleCoordinatorWeatherEntity[MetCoordinator]):
         return self._current.get("air_temperature")
 
     @property
+    def native_apparent_temperature(self) -> float | None:
+        """Return what the temperature feels like."""
+        return self._current.get("apparent_air_temperature")
+
+    @property
+    def uv_index(self) -> float | None:
+        """Return the UV index for a clear sky. Met.no does not include clouds."""
+        return self._current.get("ultraviolet_index_clear_sky")
+
+    @property
     def humidity(self) -> float | None:
         """Return the humidity."""
         return self._current.get("relative_humidity")
@@ -173,6 +183,10 @@ class NowcastWeather(SingleCoordinatorWeatherEntity[MetCoordinator]):
                     datetime=step["time"],
                     condition=get_condition(step),
                     native_temperature=details.get("air_temperature"),
+                    native_apparent_temperature=details.get(
+                        "apparent_air_temperature"
+                    ),
+                    uv_index=details.get("ultraviolet_index_clear_sky"),
                     native_precipitation=(
                         None if rate is None else round(rate / STEPS_PER_HOUR, 3)
                     ),

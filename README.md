@@ -17,12 +17,15 @@ Each location gets:
 
 | Entity | Description |
 | --- | --- |
-| Weather | Current weather, and precipitation for every five minutes |
+| Weather | Current weather, including what the temperature feels like and the UV index, and precipitation for every five minutes |
 | Precipitation expected | On when there is precipitation now or in the next 90 minutes |
 | Time to precipitation | Minutes until precipitation. 0 during precipitation, and unknown when none is expected |
 | Time to dry | Minutes until the precipitation that is falling now stops, also for a short break. Unknown when it is dry, or when it does not stop in the next 90 minutes |
+| Precipitation next 90 minutes | Total amount in mm, the same as on the card. Unknown when part of the forecast is missing |
 
-The last three are made for automations and are updated every minute. They are unknown when there is no radar data.
+Precipitation expected, time to precipitation, time to dry and precipitation next 90 minutes are made for automations and are updated every minute. They are unknown when there is no radar data.
+
+The UV index is for a clear sky, as met.no does not take clouds into account.
 
 The forecast is fetched from met.no every seven minutes. The `weather.get_forecasts` action returns precipitation as the amount in mm for each five minutes. The `forecast_json` attribute of the weather entity has the rate in mm/h.
 
@@ -58,15 +61,24 @@ The integration includes a dashboard card that graphs precipitation for the next
 - Edit your dashboard, select **Add card** and search for **Met.no Nowcast precipitation**.
 - If the card is not listed, reload the browser page. The card becomes available once you have added a location.
 
-Or configure it in YAML. Replace `<entity_id>` with your entity id. `title` is optional.
+Or configure it in YAML. Replace `<entity_id>` with your entity id. `title` and `layout` are optional. The title is the name of the location if you leave it out.
 
 ```
 type: custom:metnowcast-card
 entity: <entity_id>
 title: Precipitation
+layout: graph
 ```
 
-Hover over or tap the graph to see the exact time and rate.
+The heading also shows the total amount for the next 90 minutes. Hover over or tap the graph to see the exact time and rate.
+
+### Compact layout
+
+Choose **Compact** as the layout, or set `layout: compact` in YAML, for a smaller card with one block for every five minutes.
+
+![Compact precipitation card](precipitation_card_compact.png)
+
+The colour of a block shows the highest rate in those five minutes: below 0.5, from 0.5, from 2 and from 5 mm/h. Grey is dry, and a dashed outline means that data is missing.
 
 ## Demo data
 

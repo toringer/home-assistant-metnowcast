@@ -71,6 +71,9 @@
       },
       "time_to_dry": {
         "name": "Time to dry"
+      },
+      "precipitation_amount": {
+        "name": "Precipitation next 90 minutes"
       }
     }
   },

@@ -25,7 +25,9 @@ def nowcast(rates, coverage="ok", symbol="rain", start=None, **details):
     first["instant"]["details"].update(
         {
             "air_temperature": 8.0,
+            "apparent_air_temperature": 5.5,
             "relative_humidity": 85.0,
+            "ultraviolet_index_clear_sky": 1.2,
             "wind_from_direction": 225.0,
             "wind_speed": 3.5,
             "wind_speed_of_gust": 6.0,

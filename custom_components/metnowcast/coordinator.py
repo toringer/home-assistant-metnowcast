@@ -1,6 +1,7 @@
 """Coordinator for the met.no nowcast."""
 from __future__ import annotations
 from datetime import datetime, timedelta
+from itertools import pairwise
 import logging
 from typing import Any
 
@@ -21,6 +22,7 @@ _LOGGER = logging.getLogger(__name__)
 
 # The card shows the same period.
 WINDOW = timedelta(minutes=90)
+STEP = timedelta(minutes=5)
 
 type MetConfigEntry = ConfigEntry[MetCoordinator]
 
@@ -81,6 +83,16 @@ class MetCoordinator(TimestampDataUpdateCoordinator[dict[str, Any]]):
         """Return if there is radar data for the location."""
         return self.radar_coverage == "ok"
 
+    def _rates(self) -> list[tuple[datetime, float | None]]:
+        """Return the rate in mm/h for every step."""
+        return [
+            (
+                dt_util.parse_datetime(step["time"], raise_on_error=True),
+                step["data"]["instant"]["details"].get("precipitation_rate"),
+            )
+            for step in self.timeseries
+        ]
+
     def _upcoming_rates(self) -> list[tuple[datetime, float | None]]:
         """Return the rate now, followed by those for the next 90 minutes.
 
@@ -88,13 +100,7 @@ class MetCoordinator(TimestampDataUpdateCoordinator[dict[str, Any]]):
         as the rate now, like on the card.
         """
         now = dt_util.utcnow()
-        points = [
-            (
-                dt_util.parse_datetime(step["time"], raise_on_error=True),
-                step["data"]["instant"]["details"].get("precipitation_rate"),
-            )
-            for step in self.timeseries
-        ]
+        points = self._rates()
         started = sum(time <= now for time, _ in points)
         points = points[max(0, started - 1) :]
         return [point for point in points if point[0] <= now + WINDOW]
@@ -109,6 +115,31 @@ class MetCoordinator(TimestampDataUpdateCoordinator[dict[str, Any]]):
             return True
         # Missing data is not the same as dry.
         return None if None in rates else False
+
+    @property
+    def precipitation_amount(self) -> float | None:
+        """Return the precipitation in mm in the next 90 minutes.
+
+        The rate changes evenly between the steps, like on the card.
+        """
+        now = dt_util.utcnow()
+        end = now + WINDOW
+        points = self._rates()
+        if not self.radar_online or points[-1][0] < end - STEP:
+            return None
+        total = 0.0
+        for (time, rate), (next_time, next_rate) in pairwise(points):
+            start, stop = max(time, now), min(next_time, end)
+            if start >= stop:
+                continue
+            if rate is None or next_rate is None:
+                # Missing data is not the same as dry.
+                return None
+            middle = start + (stop - start) / 2
+            share = (middle - time) / (next_time - time)
+            average = rate + (next_rate - rate) * share
+            total += average * ((stop - start) / timedelta(hours=1))
+        return round(total, 2)
 
     @property
     def minutes_to_precipitation(self) -> int | None:

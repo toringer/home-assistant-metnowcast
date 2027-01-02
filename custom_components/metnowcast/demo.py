@@ -17,19 +17,19 @@ STEPS = 23
 STARTS_IN_20_MINUTES = [0, 0, 0, 0, 0.6, 1.8, 3.2, 4.4, 4.8, 4.1, 3.0, 2.2, 1.2, 0.5]
 STOPS_IN_30_MINUTES = [3.6, 3.9, 3.1, 2.0, 1.1, 0.4]
 
-# Precipitation rates, symbol and air temperature
+# Precipitation rates, symbol, air temperature and what it feels like
 SCENARIOS = {
-    DEMO_RAIN_SOON: (STARTS_IN_20_MINUTES, "rain", 8.0),
-    DEMO_RAIN_STOPPING: (STOPS_IN_30_MINUTES, "rain", 8.0),
-    DEMO_SNOW_SOON: (STARTS_IN_20_MINUTES, "snow", -2.0),
-    DEMO_DRY: ([], "cloudy", 8.0),
-    DEMO_RADAR_UNAVAILABLE: (None, "cloudy", 8.0),
+    DEMO_RAIN_SOON: (STARTS_IN_20_MINUTES, "rain", 8.0, 5.5),
+    DEMO_RAIN_STOPPING: (STOPS_IN_30_MINUTES, "rain", 8.0, 5.5),
+    DEMO_SNOW_SOON: (STARTS_IN_20_MINUTES, "snow", -2.0, -6.5),
+    DEMO_DRY: ([], "cloudy", 8.0, 5.5),
+    DEMO_RADAR_UNAVAILABLE: (None, "cloudy", 8.0, 5.5),
 }
 
 
 def get_demo_data(scenario: str, now: datetime) -> dict[str, Any]:
     """Return a nowcast for the scenario, starting now."""
-    rates, symbol, temperature = SCENARIOS[scenario]
+    rates, symbol, temperature, feels_like = SCENARIOS[scenario]
     timeseries = []
     for step in range(STEPS):
         details = {}
@@ -46,6 +46,8 @@ def get_demo_data(scenario: str, now: datetime) -> dict[str, Any]:
     first = timeseries[0]["data"]
     first["instant"]["details"].update(
         air_temperature=temperature,
+        apparent_air_temperature=feels_like,
+        ultraviolet_index_clear_sky=1.2,
         relative_humidity=85.0,
         wind_from_direction=225.0,
         wind_speed=3.5,
