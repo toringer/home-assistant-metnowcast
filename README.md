@@ -56,7 +56,7 @@ To rename or move a location, select **Reconfigure** in its menu. It keeps its e
 
 The integration includes a dashboard card that graphs precipitation for the next 90 minutes.
 
-![Precipitation card](precipitation_card.png)
+<img src="precipitation_card.png" alt="Precipitation card" width="336">
 
 - Edit your dashboard, select **Add card** and search for **Met.no Nowcast precipitation**.
 - If the card is not listed, reload the browser page. The card becomes available once you have added a location.
@@ -76,7 +76,7 @@ The heading also shows the total amount for the next 90 minutes. Hover over or t
 
 Choose **Compact** as the layout, or set `layout: compact` in YAML, for a smaller card with one block for every five minutes.
 
-![Compact precipitation card](precipitation_card_compact.png)
+<img src="precipitation_card_compact.png" alt="Compact precipitation card" width="336">
 
 The colour of a block shows the highest rate in those five minutes: below 0.5, from 0.5, from 2 and from 5 mm/h. Grey is dry, and a dashed outline means that data is missing.
 
